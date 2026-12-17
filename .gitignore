@@ -1,0 +1,27 @@
+# Secrets and local configuration
+.env
+.env.*
+!.env.example
+
+# Python environments and generated files
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+
+# Candidate documents and generated artifacts may contain personal information
+/data/resumes/*
+!/data/resumes/.gitkeep
+/data/generated/*
+!/data/generated/.gitkeep 
+# Local project data - never upload
+backups/
+data/
+pytest-temp-run/
+.pytest_cache/
+
+# Python package metadata
+*.egg-info/
