@@ -227,6 +227,22 @@ def test_company_source_api_methods_use_registry_contract_and_pagination():
     ]
 
 
+def test_company_source_update_uses_authenticated_patch_contract():
+    requests = []
+
+    def handler(request):
+        requests.append(request)
+        return httpx.Response(200, json={"id": "source-1", "status": "manual"})
+
+    with ApiClient("https://test", "token", transport=httpx.MockTransport(handler)) as api:
+        result = api.update_company_source("source-1", {"status": "manual"})
+
+    assert result["status"] == "manual"
+    assert requests[0].method == "PATCH"
+    assert requests[0].url.path.endswith("/company-sources/source-1")
+    assert requests[0].read() == b'{"status":"manual"}'
+
+
 def test_login_rejects_incorrect_credentials_without_exposing_password():
     password_marker = "local-only-password-marker"
     transport = httpx.MockTransport(

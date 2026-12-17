@@ -64,7 +64,7 @@ uvicorn app.api.main:app --reload
 
 Alembic reads `DATABASE_URL` from the environment or `.env`. Review the migration SQL and target database before applying schema revisions with `alembic upgrade head`. Migrations are never run automatically.
 
-Revision `0009_company_source_registry` adds the persistent `company_sources` catalog. New records default to inactive and verification-required; database constraints prevent unverified or manual sources from being marked as automated. This revision only adds the registry schema and model—source-management APIs, adapter integration, and dashboard controls are separate later phases.
+Revision `0009_company_source_registry` adds the persistent `company_sources` catalog. New records default to inactive and verification-required; database constraints prevent unverified or manual sources from being marked as automated. The authenticated source-management APIs and Company Sources dashboard use this registry. Review and apply migrations manually; this application never runs them automatically.
 
 ## Standalone job discovery scheduler (Windows)
 
@@ -91,7 +91,7 @@ Stop the worker with **Ctrl+C**. To disable it, set `JOB_DISCOVERY_WORKER_ENABLE
 
 ## Preference-based job matching
 
-After a discovery run, active preferences with at least one enabled source are evaluated for that authenticated user's original resume versions. Candidate profiles created through the API are owned by the authenticated account; legacy candidate profiles remain unassigned until an administrator explicitly maps them. Match rows are scoped to user, resume version, and job. Confirmed, uncertain, and excluded results keep criterion-level reasons in `score_breakdown`; missing job details are recorded as unknown and never count as a match.
+After a discovery run, active preferences with at least one enabled source are evaluated for that authenticated user's original resume versions. A preference is evaluated only against jobs from sources enabled in that preference. Candidate profiles created through the API are owned by the authenticated account; legacy candidate profiles remain unassigned until an administrator explicitly maps them. Match rows are scoped to user, resume version, and job. Confirmed, uncertain, and excluded results keep criterion-level reasons in `score_breakdown`; missing job details are recorded as unknown and never count as a match.
 
 The displayed score is a deterministic **preference-fit percentage**, not an AI score or a resume-skill match: `100 × matched configured criteria ÷ configured criteria`. Unknown and mismatched criteria count as not matched. When a user has multiple active preferences, the stored overall status is confirmed if any preference is confirmed, otherwise uncertain if any is uncertain, otherwise excluded; the score is the highest per-preference score. Reasons for each preference remain available in the breakdown. This calculation does not assess candidate skills or rank job quality.
 
@@ -109,7 +109,7 @@ Start the dashboard in a second window from the project folder:
 .\.venv\Scripts\python.exe -m streamlit run app\dashboard\streamlit_app.py
 ```
 
-Open the local Streamlit URL shown in the terminal (usually <http://localhost:8501>) and sign in with the account created by the local CLI. The dashboard stores the bearer token only in the Streamlit server session and uses the authenticated API for preferences, discovery, history, and user-scoped matches. Manual discovery only offers automated adapters enabled in the selected preference and asks for their public board/site identifiers. It does not start the scheduler, submit applications, send emails, or modify resumes.
+Open the local Streamlit URL shown in the terminal (usually <http://localhost:8501>) and sign in with the account created by the local CLI. The dashboard stores the bearer token only in the Streamlit server session and uses the authenticated API for preferences, discovery, history, user-scoped matches, and company source management. Manual discovery only offers automated adapters enabled in the selected preference and asks for their public board/site identifiers. The current dashboard does not yet expose candidate profile/resume management, application tracking, approval queue, recruiter contacts, email drafts, or settings screens. The API has some of these workflows, but no external application submission or email sending is implemented. The dashboard does not start the scheduler or modify resumes.
 
 The dashboard expects the reviewed database migrations to have been applied manually. In particular, migration `0007_user_job_matches` adds the user-scoped match data used by the matches feed; this application does not run migrations automatically.
 

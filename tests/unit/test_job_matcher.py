@@ -267,3 +267,67 @@ def test_matching_is_user_scoped_preserves_jobs_and_upserts_existing_rows(test_d
             )
         ) == 1
 
+
+def test_matching_uses_only_preferences_that_enable_each_job_source(test_db):
+    with test_db() as db:
+        user = User(email="source-match@example.com", password_hash="test-hash", role="owner")
+        db.add(user)
+        db.flush()
+
+        greenhouse_preference = _stored_preference(user.id, role="Python Developer")
+        lever_preference = _stored_preference(user.id, role="Data Analyst", city="Mumbai")
+        lever_preference.enabled_sources = ["lever"]
+        db.add_all([greenhouse_preference, lever_preference])
+        db.flush()
+        version = _add_owned_resume(db, user, "SourceResume")
+
+        greenhouse_job = Job(
+            source="greenhouse",
+            external_id="greenhouse-source-match",
+            canonical_url="https://jobs.example/greenhouse-source-match",
+            dedupe_key="d" * 64,
+            title="Python Developer",
+            company="Example Co",
+            location="Pune, Maharashtra, India",
+            description="Remote full-time role. 0-1 years experience.",
+            requirements={"categories": {"commitment": "Full-time"}, "workplace_type": "Remote"},
+        )
+        lever_job = Job(
+            source="lever",
+            external_id="lever-source-match",
+            canonical_url="https://jobs.example/lever-source-match",
+            dedupe_key="e" * 64,
+            title="Data Analyst",
+            company="Example Co",
+            location="Mumbai, Maharashtra, India",
+            description="Remote full-time role. 0-1 years experience.",
+            requirements={"categories": {"commitment": "Full-time"}, "workplace_type": "Remote"},
+        )
+        db.add_all([greenhouse_job, lever_job])
+        db.commit()
+
+        assert PreferenceJobMatcher(db).evaluate_user(user.id) == 2
+        matches = db.scalars(select(JobMatch)).all()
+        greenhouse_match = next(match for match in matches if match.job_id == greenhouse_job.id)
+        lever_match = next(match for match in matches if match.job_id == lever_job.id)
+        assert [
+            item["preference_id"] for item in greenhouse_match.score_breakdown["evaluations"]
+        ] == [str(greenhouse_preference.id)]
+        assert [
+            item["preference_id"] for item in lever_match.score_breakdown["evaluations"]
+        ] == [str(lever_preference.id)]
+        assert greenhouse_match.match_status == "confirmed"
+        assert lever_match.match_status == "confirmed"
+
+        greenhouse_preference.enabled_sources = ["lever"]
+        db.commit()
+        assert PreferenceJobMatcher(db).evaluate_user(user.id) == 2
+        db.refresh(greenhouse_match)
+        db.refresh(lever_match)
+        assert greenhouse_match.match_status == "excluded"
+        assert greenhouse_match.score == 0
+        assert greenhouse_match.score_breakdown["unmatched_reasons"] == [
+            "No active preference enables this job source"
+        ]
+        assert lever_match.match_status == "confirmed"
+

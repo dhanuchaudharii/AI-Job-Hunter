@@ -172,6 +172,12 @@ class ApiClient:
             raise ApiError("The API returned an invalid company source response.")
         return result
 
+    def update_company_source(self, source_id: str, payload: dict[str, Any]) -> dict[str, Any]:
+        result = self.patch(f"/company-sources/{source_id}", json=payload)
+        if not isinstance(result, dict):
+            raise ApiError("The API returned an invalid company source response.")
+        return result
+
     def verify_company_source(
         self,
         source_id: str,

@@ -335,9 +335,17 @@ class PreferenceJobMatcher:
                 JobPreference.deleted_at.is_(None),
             )
         ).all()
-        preferences = [preference for preference in preferences if preference.enabled_sources]
-        if not preferences:
-            return 0
+        preference_sources = {
+            preference.id: {
+                source.strip().casefold()
+                for source in preference.enabled_sources or []
+                if isinstance(source, str) and source.strip()
+            }
+            for preference in preferences
+        }
+        preferences = [
+            preference for preference in preferences if preference_sources[preference.id]
+        ]
 
         resume_versions = self.db.scalars(
             select(ResumeVersion)
@@ -358,7 +366,42 @@ class PreferenceJobMatcher:
         now = datetime.now(timezone.utc)
         for resume_version in resume_versions:
             for job in jobs:
-                evaluations = [evaluate_preference(job, preference) for preference in preferences]
+                applicable_preferences = [
+                    preference
+                    for preference in preferences
+                    if str(job.source).casefold() in preference_sources[preference.id]
+                ]
+                if not applicable_preferences:
+                    match = self.db.scalar(
+                        select(JobMatch).where(
+                            JobMatch.user_id == user_id,
+                            JobMatch.resume_version_id == resume_version.id,
+                            JobMatch.job_id == job.id,
+                        )
+                    )
+                    if match is None:
+                        continue
+                    breakdown = {
+                        "score_kind": "deterministic_preference_fit",
+                        "score_calculation": "No active preference enables this job source",
+                        "match_status": "excluded",
+                        "match_reasons": [],
+                        "unmatched_reasons": ["No active preference enables this job source"],
+                        "unknown_reasons": [],
+                        "evaluations": [],
+                    }
+                    match.score = 0.0
+                    match.match_status = "excluded"
+                    match.score_breakdown = breakdown
+                    match.explanation = self._explanation("excluded", breakdown)
+                    match.updated_at = now
+                    count += 1
+                    continue
+
+                evaluations = [
+                    evaluate_preference(job, preference)
+                    for preference in applicable_preferences
+                ]
                 confirmed = [item for item in evaluations if item["match_status"] == "confirmed"]
                 uncertain = [item for item in evaluations if item["match_status"] == "uncertain"]
                 if confirmed:
@@ -387,7 +430,9 @@ class PreferenceJobMatcher:
                             "preference_name": preference.name,
                             **evaluation,
                         }
-                        for preference, evaluation in zip(preferences, evaluations, strict=True)
+                        for preference, evaluation in zip(
+                            applicable_preferences, evaluations, strict=True
+                        )
                     ],
                 }
                 explanation = self._explanation(overall_status, breakdown)

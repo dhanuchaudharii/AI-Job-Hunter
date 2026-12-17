@@ -93,6 +93,12 @@ class CompanySourcesApi:
         self.calls.append(("verify", (source_id, payload)))
         return self.get_company_source(source_id)
 
+    def update_company_source(self, source_id, payload):
+        self.calls.append(("update", (source_id, payload)))
+        source = self.get_company_source(source_id)
+        source.update(payload)
+        return source
+
     def activate_company_source(self, source_id):
         self.calls.append(("activate", source_id))
         return self.get_company_source(source_id)
@@ -121,7 +127,7 @@ def _render(monkeypatch, *, role="owner", sources=None, fail_listing=False):
 
 
 def _assert_no_mutations():
-    mutation_names = {"create", "verify", "activate", "deactivate", "automation"}
+    mutation_names = {"create", "verify", "update", "activate", "deactivate", "automation"}
     assert not mutation_names.intersection(name for name, _ in CompanySourcesApi.calls)
 
 
@@ -182,6 +188,23 @@ def test_registration_uses_only_supported_create_fields_and_stages_identifier(mo
     }
 
 
+def test_manual_registration_rejects_public_identifier_instead_of_staging_it(monkeypatch):
+    app = _render(monkeypatch)
+    app.text_input(key="company_source_company_name").set_value("Manual Company")
+    app.text_input(key="company_source_career_url").set_value("https://careers.example.test")
+    app.text_input(key="company_source_source_key").set_value("company_careers")
+    app.text_input(key="company_source_source_name").set_value("Manual careers page")
+    app.text_input(key="company_source_provider").set_value("")
+    app.text_input(key="company_source_integration_method").set_value("manual")
+    app.text_input(key="company_source_public_identifier").set_value("should-not-be-saved")
+    app.form_submit_button(key="company_source_register_submit").click().run()
+
+    assert not app.exception
+    assert any("Manual-only sources cannot have a public identifier" in item.value for item in app.error)
+    _assert_no_mutations()
+    assert "company_sources_pending_identifier" not in app.session_state
+
+
 def test_verification_requires_explicit_confirmation_and_sends_evidence(monkeypatch):
     app = _render(monkeypatch, sources=[_source()])
 
@@ -206,6 +229,30 @@ def test_verification_requires_explicit_confirmation_and_sends_evidence(monkeypa
         "verification_source_url": "https://careers.example.test/jobs",
         "verified_public_identifier": None,
     }
+
+
+def test_verified_manual_source_requires_confirmation_before_manual_status(monkeypatch):
+    app = _render(
+        monkeypatch,
+        sources=[
+            _source(
+                integration_method="manual",
+                verification_status="verified",
+                status="verification_required",
+            )
+        ],
+    )
+
+    button = app.button(key="company_source_manual_submit_source-1")
+    assert button.disabled
+    _assert_no_mutations()
+    app.checkbox(key="company_source_manual_confirm_source-1").set_value(True)
+    app.run()
+    assert not app.button(key="company_source_manual_submit_source-1").disabled
+    app.button(key="company_source_manual_submit_source-1").click().run()
+
+    assert not app.exception
+    assert ("update", ("source-1", {"status": "manual"})) in CompanySourcesApi.calls
 
 
 def test_activation_requires_confirmation_and_is_sent_only_after_owner_action(monkeypatch):

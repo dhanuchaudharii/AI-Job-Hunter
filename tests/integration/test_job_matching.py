@@ -144,7 +144,7 @@ def test_matching_never_claims_an_unowned_legacy_match(client, test_db):
         "work_modes": ["Remote"], "enabled_sources": ["greenhouse"],
     })
     assert pref.status_code == 201
-    job = create_job(client, test_db)
+    job = create_job(client, test_db, source="greenhouse")
 
     version_id = uuid.UUID(resume["versions"][0]["id"])
     job_id = uuid.UUID(job["id"])

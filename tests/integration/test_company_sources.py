@@ -176,6 +176,28 @@ def test_manual_sources_cannot_be_automated_or_activated_before_verification(cli
     assert automation.json()["detail"] == "Manual company sources cannot be automated"
 
 
+def test_manual_source_verification_rejects_public_identifier_and_keeps_it_null(client):
+    source = _create_source(client, integration_method="manual").json()
+
+    invalid = client.post(
+        f"/api/v1/company-sources/{source['id']}/verify",
+        json={
+            "verification_source_url": "https://careers.example.com",
+            "verified_public_identifier": "unneeded-board-token",
+        },
+    )
+    assert invalid.status_code == 422
+    assert invalid.json()["detail"] == "Manual company sources cannot have a public identifier"
+
+    verified = client.post(
+        f"/api/v1/company-sources/{source['id']}/verify",
+        json={"verification_source_url": "https://careers.example.com"},
+    )
+    assert verified.status_code == 200
+    assert verified.json()["verification_status"] == "verified"
+    assert verified.json()["verified_public_identifier"] is None
+
+
 def test_unsupported_provider_cannot_become_automation_enabled(client):
     source = _create_source(client, ats_provider="Lever").json()
     verification = client.post(

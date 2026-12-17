@@ -185,6 +185,11 @@ def verify_company_source(
     _: OwnerUser,
 ) -> CompanySource:
     source = _source_or_404(db, source_id)
+    if (
+        source.integration_method.casefold() == "manual"
+        and payload.verified_public_identifier is not None
+    ):
+        raise HTTPException(422, "Manual company sources cannot have a public identifier")
     source.verification_status = "verified"
     source.verification_source_url = str(payload.verification_source_url)
     source.verified_public_identifier = payload.verified_public_identifier

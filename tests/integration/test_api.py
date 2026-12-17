@@ -25,9 +25,9 @@ def create_profile(client):
     return response.json()
 
 
-def create_job(_client, test_db):
+def create_job(_client, test_db, *, source="company_page"):
     job = Job(
-        source="company_page",
+        source=source,
         external_id=f"req-{uuid.uuid4().hex}",
         canonical_url=f"https://jobs.example/{uuid.uuid4().hex}",
         dedupe_key=build_job_dedupe_key("Python Developer", "Example Corp", "Pune"),

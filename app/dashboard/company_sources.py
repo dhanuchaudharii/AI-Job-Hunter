@@ -102,7 +102,7 @@ def _render_registration(api: ApiClient) -> None:
             key="company_source_public_identifier",
             help=(
                 "For example, a Greenhouse board token or Lever site name. The create API does not accept "
-                "this field; it is retained for the explicit verification step only."
+                "this field; it is staged for verification only when the integration method is automated."
             ),
         )
         submitted = st.form_submit_button(
@@ -123,6 +123,9 @@ def _render_registration(api: ApiClient) -> None:
     if any(not value for value in clean_values.values()):
         st.error("Complete all required fields before registering the source.")
         return
+    if clean_values["integration_method"].casefold() == "manual" and public_identifier.strip():
+        st.error("Manual-only sources cannot have a public identifier. Leave that field blank.")
+        return
     payload: dict[str, Any] = {
         **clean_values,
         "ats_provider": provider.strip() or None,
@@ -131,7 +134,7 @@ def _render_registration(api: ApiClient) -> None:
         with st.spinner("Registering company source…"):
             created = api.create_company_source(payload)
         st.session_state["company_sources_selected_id"] = created["id"]
-        if public_identifier.strip():
+        if public_identifier.strip() and clean_values["integration_method"].casefold() != "manual":
             st.session_state["company_sources_pending_identifier"] = {
                 "source_id": created["id"],
                 "identifier": public_identifier.strip(),
@@ -200,17 +203,20 @@ def _render_source_details(api: ApiClient, source: dict[str, Any], is_owner: boo
         value=source.get("verification_source_url") or "",
         help="Inspect this official source yourself before confirming verification.",
     )
-    verified_identifier = st.text_input(
-        "Verified public identifier (optional)",
-        key=f"company_source_identifier_{source_id}",
-        value=source.get("verified_public_identifier")
-        or (
-            st.session_state.get("company_sources_pending_identifier", {}).get("identifier", "")
-            if st.session_state.get("company_sources_pending_identifier", {}).get("source_id") == source_id
-            else ""
-        ),
-        help="Greenhouse board token or Lever site name; this value is sent only to the verification endpoint.",
-    )
+    is_manual = str(source.get("integration_method", "")).casefold() == "manual"
+    verified_identifier = None
+    if not is_manual:
+        verified_identifier = st.text_input(
+            "Verified public identifier (optional)",
+            key=f"company_source_identifier_{source_id}",
+            value=source.get("verified_public_identifier")
+            or (
+                st.session_state.get("company_sources_pending_identifier", {}).get("identifier", "")
+                if st.session_state.get("company_sources_pending_identifier", {}).get("source_id") == source_id
+                else ""
+            ),
+            help="Greenhouse board token or Lever site name; this value is sent only to the verification endpoint.",
+        )
     st.caption(
         "The API does not independently validate evidence. Manually inspect the evidence URL and confirm "
         "that the identifier belongs to the company before marking it verified."
@@ -226,7 +232,9 @@ def _render_source_details(api: ApiClient, source: dict[str, Any], is_owner: boo
         key=f"company_source_verify_submit_{source_id}",
     )
     if verify:
-        identifier = verified_identifier.strip() or None
+        identifier = None
+        if verified_identifier is not None:
+            identifier = verified_identifier.strip() or None
 
         def verify_source() -> None:
             api.verify_company_source(
@@ -261,6 +269,29 @@ def _render_source_details(api: ApiClient, source: dict[str, Any], is_owner: boo
                 source_id,
                 lambda: api.enable_company_source_automation(source_id),
                 "Automation enabled. The source remains inactive until explicitly activated.",
+            )
+
+    if (
+        is_manual
+        and source.get("verification_status") == "verified"
+        and source.get("status") == "verification_required"
+    ):
+        st.caption("Marking this source manual keeps it outside automated job adapters.")
+        confirmed = st.checkbox(
+            "I confirm this verified source is manual-only.",
+            key=f"company_source_manual_confirm_{source_id}",
+        )
+        mark_manual = st.button(
+            "Set manual-only status",
+            disabled=not confirmed,
+            key=f"company_source_manual_submit_{source_id}",
+        )
+        if mark_manual:
+            _run_mutation(
+                api,
+                source_id,
+                lambda: api.update_company_source(source_id, {"status": "manual"}),
+                "Company source marked manual-only.",
             )
 
     if source.get("is_active"):
